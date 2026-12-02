@@ -2,6 +2,7 @@ import SunCalc from "suncalc";
 import { parseNoaaTimestamp } from "./noaaTime.js";
 import { OVERKALIX } from "./locations.js";
 import { distanceKm } from "./geo.js";
+import { SOLAR_STALE_MINUTES, ageMinutes } from "./solarData.js";
 
 export { OVERKALIX };
 
@@ -131,12 +132,18 @@ function readWeatherHour(dataset, point, index) {
   };
 }
 
-export function buildSolarAssessment({ bz, by, wind, kp, bzHistory }) {
+// `time` e `windTime` (opcionais) são os carimbos de tempo do NOAA das leituras
+// de Bz/By e de vento. Com eles, leituras velhas deixam de contar como "agora".
+export function buildSolarAssessment({ bz, by, wind, kp, bzHistory, time, windTime }) {
   const latestBz = asNumber(bz);
   const latestBy = asNumber(by);
   const latestWind = asNumber(wind);
 
   if (latestBz === null || latestBy === null || latestWind === null) return null;
+
+  const readingAges = [ageMinutes(time), ageMinutes(windTime)].filter((age) => age !== null);
+  const dataAgeMinutes = readingAges.length ? Math.max(...readingAges) : null;
+  const stale = dataAgeMinutes !== null && dataAgeMinutes > SOLAR_STALE_MINUTES;
 
   const transverseBt = Math.hypot(latestBy, latestBz);
   const clockAngle = transverseBt ? Math.acos(clamp(latestBz / transverseBt, -1, 1)) : 0;
@@ -194,8 +201,13 @@ export function buildSolarAssessment({ bz, by, wind, kp, bzHistory }) {
   } else if (driver >= 35 || (sustainedSouthward && latestWind >= 420)) {
     level = "moderate";
   }
+  // Uma leitura velha não sustenta um alerta: o número continua visível, mas o
+  // nível não passa de "baixo" até chegarem dados novos.
+  if (stale) level = "low";
 
   return {
+    stale,
+    dataAgeMinutes,
     driver,
     level,
     coupling,
@@ -218,14 +230,28 @@ export function buildSolarAssessment({ bz, by, wind, kp, bzHistory }) {
   };
 }
 
+// Devolve "high" | "moderate" | "low". A tradução para o usuário acontece na
+// interface (chaves chance.high / chance.moderate / chance.low).
 export function getAuroraChance({ solar, ground, oval }) {
   const groundNow = ground?.fresh ? ground.level : null;
-  if (groundNow === "high" || solar?.level === "high") return "Alta";
-  if (groundNow === "elevated") return "Moderada";
-  if (["high", "elevated"].includes(solar?.stormContext)) return "Moderada";
-  if (solar?.level === "moderate" || solar?.sustainedSouthward) return "Moderada";
-  if (oval?.outlook === "overhead" && (ground?.score ?? 0) >= 10) return "Moderada";
-  return "Baixa";
+  const solarNow = solar && !solar.stale ? solar : null;
+  if (groundNow === "high" || solarNow?.level === "high") return "high";
+  if (groundNow === "elevated") return "moderate";
+  if (["high", "elevated"].includes(solar?.stormContext)) return "moderate";
+  if (solarNow?.level === "moderate" || solarNow?.sustainedSouthward) return "moderate";
+  if (oval?.outlook === "overhead" && (ground?.score ?? 0) >= 10) return "moderate";
+  return "low";
+}
+
+// Fase e posição da Lua: luar forte atrapalha ver aurora fraca.
+export function getMoonInfo(date, location = OVERKALIX) {
+  const { fraction, phase } = SunCalc.getMoonIllumination(date);
+  const position = SunCalc.getMoonPosition(date, location.latitude, location.longitude);
+  return {
+    illumination: Math.round(fraction * 100),
+    waxing: phase < 0.5,
+    aboveHorizon: toDegrees(position.altitude) > 0,
+  };
 }
 
 export function buildObservationAssessment({ oval, weather, location = OVERKALIX }, now = new Date()) {

@@ -1,9 +1,11 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import localTranslations from "./localTranslations";
+import extraTranslations from "./extraTranslations";
 
 const pt = {
   ...localTranslations.pt,
+  ...extraTranslations.pt,
   "Monitor de Aurora": "Monitor de Aurora",
   "BZ (IMF)": "BZ (IMF)",
   "Vento Solar": "Vento Solar",
@@ -158,6 +160,7 @@ const pt = {
 
 const en = {
   ...localTranslations.en,
+  ...extraTranslations.en,
   "Monitor de Aurora": "Aurora Monitor",
   "BZ (IMF)": "BZ (IMF)",
   "Vento Solar": "Solar Wind",

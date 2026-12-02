@@ -2,28 +2,42 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import "./i18n";
 import { useTranslation } from "react-i18next";
 import DataCard from "./components/DataCard";
-import BzChart from "./components/BzChart";
 import LocalForecastPanel from "./components/LocalForecastPanel";
 import WindyCloudMap from "./components/WindyCloudMap";
 import WebcamGallery from "./components/WebcamGallery";
 import HuxtForecast from "./components/HuxtForecast";
 import LocationSelector from "./components/LocationSelector";
 import ViewingNotice from "./components/ViewingNotice";
+import AlertSettings from "./components/AlertSettings";
 import { OVERKALIX } from "./utils/locations";
 import { selectMagnetometers } from "./utils/magnetometerStations";
-import { parseNoaaTimestamp } from "./utils/noaaTime";
+import { fetchNoaaJson, settle } from "./utils/noaaClient";
+import {
+  EMPTY_SNAPSHOT,
+  buildSolarSnapshot,
+  needsWindFallback,
+  solarFreshness,
+} from "./utils/solarData";
 import {
   buildWeatherPoints,
   buildGroundAssessment,
   buildObservationAssessment,
   getAuroraChance,
+  getMoonInfo,
   buildOvationAssessment,
   buildSolarAssessment,
   buildWeatherAssessment,
 } from "./utils/auroraForecast";
+import { usePolling } from "./hooks/usePolling";
+import { useAuroraAlerts } from "./hooks/useAuroraAlerts";
 
-const NOAA_BASE_URL = "https://services.swpc.noaa.gov";
-const NOAA_PROXY_URL = "https://proxy-noaa.russosec.workers.dev/";
+const SOLAR_REFRESH_MS = 60 * 1000;
+const LOCAL_REFRESH_MS = 5 * 60 * 1000;
+// O Kp planetário só muda de 3 em 3 horas: consultar a cada 5 min basta.
+const KP_REFRESH_MS = 5 * 60 * 1000;
+
+// O gráfico (recharts) é pesado: sai do pacote principal e carrega à parte.
+const BzChart = lazy(() => import("./components/BzChart"));
 
 // The observation journal is intentionally local only. Vite replaces
 // import.meta.env.DEV at build time, so the public production site never
@@ -31,19 +45,6 @@ const NOAA_PROXY_URL = "https://proxy-noaa.russosec.workers.dev/";
 const AuroraJournal = import.meta.env.DEV
   ? lazy(() => import("./components/AuroraJournal"))
   : null;
-
-async function fetchNoaaJson(path, signal) {
-  const targetUrl = NOAA_BASE_URL + path;
-  const response = await fetch(
-    NOAA_PROXY_URL + "?url=" + encodeURIComponent(targetUrl), { signal }
-  );
-
-  if (!response.ok) {
-    throw new Error("NOAA respondeu com HTTP " + response.status + " para " + path);
-  }
-
-  return response.json();
-}
 
 async function fetchWeatherForecast(location, points, signal) {
   const params = new URLSearchParams({
@@ -70,20 +71,6 @@ async function fetchGroundActivity(stations, signal) {
   const response = await fetch("/api/magnetometers?" + params, { cache: "no-store", signal });
   if (!response.ok) throw new Error("Magnetômetros responderam com HTTP " + response.status);
   return response.json();
-}
-
-function numberOrNull(value) {
-  if (value === null || value === undefined || value === "" || typeof value === "boolean") return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-function latestValidRecord(records, isValid) {
-  if (!Array.isArray(records)) return null;
-
-  return records
-    .filter((record) => record && isValid(record))
-    .sort((first, second) => parseNoaaTimestamp(second.time_tag) - parseNoaaTimestamp(first.time_tag))[0] ?? null;
 }
 
 function usePWANewVersion() {
@@ -142,21 +129,20 @@ function numberDisplay(value, formatter) {
   return Number.isFinite(value) ? formatter(value) : "--";
 }
 
+function formatAge(minutes, t) {
+  if (minutes === null || minutes === undefined) return "--";
+  return minutes >= 120
+    ? t("data.agoHours", { count: Math.round(minutes / 60) })
+    : t("data.agoMinutes", { count: minutes });
+}
+
 export default function App() {
   const { t, i18n } = useTranslation();
   const isLocalPage = /^\/local\/?$/.test(window.location.pathname);
   const [location, setLocation] = useState(isLocalPage ? null : OVERKALIX);
   const weatherPoints = useMemo(() => location ? buildWeatherPoints(location, isLocalPage) : [], [location, isLocalPage]);
   const stations = useMemo(() => isLocalPage ? selectMagnetometers(location) : null, [location, isLocalPage]);
-  const [data, setData] = useState({
-    bz: null,
-    by: null,
-    wind: null,
-    kp: null,
-    bt: null,
-    bzHistory: [],
-    time: null,
-  });
+  const [data, setData] = useState(EMPTY_SNAPSHOT);
   const [localForecast, setLocalForecast] = useState({
     oval: null,
     weather: null,
@@ -165,9 +151,9 @@ export default function App() {
     error: null,
     updatedAt: null,
   });
-  const [lastUpdate, setLastUpdate] = useState("--");
-  const solarIntervalRef = useRef(null);
-  const localIntervalRef = useRef(null);
+  const [lastUpdate, setLastUpdate] = useState(null);
+  const dataRef = useRef(EMPTY_SNAPSHOT);
+  const kpFetchedAtRef = useRef(0);
   const localRequestRef = useRef(null);
   const updateApp = usePWANewVersion();
 
@@ -179,98 +165,28 @@ export default function App() {
   }, [isLocalPage, location, t]);
 
   const fetchAll = useCallback(async () => {
-    let bz = null;
-    let by = null;
-    let bt = null;
-    let wind = null;
-    let kp = null;
-    let bzHistory = [];
-    let magTime = null;
+    const now = Date.now();
+    const kpDue = now - kpFetchedAtRef.current >= KP_REFRESH_MS;
 
-    const [kpResult, windResult, magResult, historyResult] = await Promise.allSettled([
-      fetchNoaaJson("/products/noaa-planetary-k-index.json"),
-      fetchNoaaJson("/products/summary/solar-wind-speed.json"),
-      fetchNoaaJson("/products/summary/solar-wind-mag-field.json"),
-      fetchNoaaJson("/json/rtsw/rtsw_mag_1m.json"),
+    const [kp, wind, mag, history] = await Promise.all([
+      kpDue ? settle(fetchNoaaJson("/products/noaa-planetary-k-index.json")) : null,
+      settle(fetchNoaaJson("/products/summary/solar-wind-speed.json")),
+      settle(fetchNoaaJson("/products/summary/solar-wind-mag-field.json")),
+      settle(fetchNoaaJson("/json/rtsw/rtsw_mag_1m.json")),
     ]);
+    if (kp?.status === "fulfilled") kpFetchedAtRef.current = now;
 
-    if (kpResult.status === "fulfilled") {
-      const latestKp = latestValidRecord(
-        kpResult.value,
-        (record) => numberOrNull(record.Kp) !== null
-      );
-      if (latestKp) kp = numberOrNull(latestKp.Kp);
-    } else {
-      console.error("Erro ao buscar Kp:", kpResult.reason);
+    const results = { kp, wind, mag, history };
+    let snapshot = buildSolarSnapshot(results, dataRef.current, now);
+    // O resumo de vento falhou ou está velho: tenta o arquivo de 1 minuto.
+    if (needsWindFallback(snapshot, now)) {
+      const windFallback = await settle(fetchNoaaJson("/json/rtsw/rtsw_wind_1m.json"));
+      snapshot = buildSolarSnapshot({ ...results, windFallback }, dataRef.current, now);
     }
 
-    if (windResult.status === "fulfilled") {
-      const latestWind = latestValidRecord(
-        windResult.value,
-        (record) => numberOrNull(record.proton_speed) !== null
-      );
-      if (latestWind) wind = numberOrNull(latestWind.proton_speed);
-    } else {
-      console.error("Erro ao buscar vento solar:", windResult.reason);
-    }
-
-    if (magResult.status === "fulfilled") {
-      const latestMag = latestValidRecord(
-        magResult.value,
-        (record) =>
-          numberOrNull(record.bz_gsm) !== null &&
-          numberOrNull(record.bt) !== null
-      );
-      if (latestMag) {
-        bz = numberOrNull(latestMag.bz_gsm);
-        by = numberOrNull(latestMag.by_gsm);
-        bt = numberOrNull(latestMag.bt);
-        magTime = latestMag.time_tag;
-      }
-    } else {
-      console.error("Erro ao buscar magnetômetro:", magResult.reason);
-    }
-
-    if (historyResult.status === "fulfilled" && Array.isArray(historyResult.value)) {
-      const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
-      const history = historyResult.value
-        .filter(
-          (record) =>
-            record?.active !== false &&
-            Number.isFinite(parseNoaaTimestamp(record.time_tag)) &&
-            numberOrNull(record.bz_gsm) !== null &&
-            numberOrNull(record.bt) !== null
-        )
-        .sort((first, second) => parseNoaaTimestamp(first.time_tag) - parseNoaaTimestamp(second.time_tag));
-      const lastSixHours = history.filter(
-        (record) => parseNoaaTimestamp(record.time_tag) >= sixHoursAgo
-      );
-      const samples = lastSixHours;
-      const latestHistoryMag = latestValidRecord(
-        history,
-        (record) => numberOrNull(record.by_gsm) !== null
-      );
-
-      if (latestHistoryMag) {
-        if (by === null) by = numberOrNull(latestHistoryMag.by_gsm);
-        if (bz === null) bz = numberOrNull(latestHistoryMag.bz_gsm);
-        if (bt === null) bt = numberOrNull(latestHistoryMag.bt);
-        if (!magTime) magTime = latestHistoryMag.time_tag;
-      }
-
-      bzHistory = samples.map((record) => ({
-        time: record.time_tag.slice(11, 16),
-        timeTag: record.time_tag,
-        bz: numberOrNull(record.bz_gsm),
-        bt: numberOrNull(record.bt),
-        by: numberOrNull(record.by_gsm),
-      }));
-    } else if (historyResult.status === "rejected") {
-      console.error("Erro ao buscar histórico do magnetômetro:", historyResult.reason);
-    }
-
-    setData({ bz, by, wind, kp, bt, bzHistory, time: magTime });
-    setLastUpdate(new Date().toLocaleTimeString());
+    dataRef.current = snapshot;
+    setData(snapshot);
+    setLastUpdate(Date.now());
   }, []);
 
   const fetchLocalForecast = useCallback(async () => {
@@ -308,20 +224,11 @@ export default function App() {
     });
   }, [location, weatherPoints, stations, isLocalPage]);
 
-  useEffect(() => {
-    fetchAll();
-    solarIntervalRef.current = window.setInterval(fetchAll, 60 * 1000);
-    return () => window.clearInterval(solarIntervalRef.current);
-  }, [fetchAll]);
+  // Os dois ciclos pausam com a aba oculta e atualizam ao voltar.
+  usePolling(fetchAll, SOLAR_REFRESH_MS);
+  usePolling(fetchLocalForecast, LOCAL_REFRESH_MS);
 
-  useEffect(() => {
-    fetchLocalForecast();
-    localIntervalRef.current = window.setInterval(fetchLocalForecast, 5 * 60 * 1000);
-    return () => {
-      window.clearInterval(localIntervalRef.current);
-      localRequestRef.current?.abort();
-    };
-  }, [fetchLocalForecast]);
+  useEffect(() => () => localRequestRef.current?.abort(), []);
 
   function handleLocation(next) {
     localRequestRef.current?.abort();
@@ -330,6 +237,7 @@ export default function App() {
   }
 
   const handleManualUpdate = () => {
+    kpFetchedAtRef.current = 0;
     fetchAll();
     fetchLocalForecast();
   };
@@ -350,6 +258,20 @@ export default function App() {
   const portugueseSelected = i18n.language === "pt";
   const englishSelected = i18n.language === "en";
 
+  const freshness = solarFreshness(data);
+  const solarDelayed = freshness.magStale || freshness.windStale;
+  const failedSources = Object.entries(data.errors)
+    .filter(([, failed]) => failed)
+    .map(([source]) => t("data.source" + source.charAt(0).toUpperCase() + source.slice(1)));
+  const hasAnyData = [data.bz, data.wind, data.kp, data.bt].some(Number.isFinite);
+  const moon = location ? getMoonInfo(new Date(), location) : null;
+
+  // Avisos só na página principal (a atividade mostrada ali é a regional).
+  const alerts = useAuroraAlerts(isLocalPage ? null : chance, {
+    title: t("alerts.notifTitle", { level: t(`chance.${chance}`) }),
+    body: t("alerts.notifBody"),
+  });
+
   return (
     <div
       className="min-h-screen flex flex-col items-center px-2 pb-10"
@@ -357,12 +279,12 @@ export default function App() {
     >
       {updateApp && (
         <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-xl border-2 border-white bg-auroraGreen px-6 py-3 text-black shadow-xl animate-pulse">
-          <span>Nova versão do app disponível.</span>
+          <span>{t("pwa.newVersion")}</span>
           <button
             className="rounded-lg bg-auroraPurple px-3 py-1 font-semibold text-white shadow hover:bg-[#131e28]"
             onClick={updateApp}
           >
-            Atualizar agora
+            {t("pwa.update")}
           </button>
         </div>
       )}
@@ -405,34 +327,67 @@ export default function App() {
 
         <ViewingNotice observation={observation} t={t} />
 
-        <div className="mb-4 grid w-full grid-cols-1 gap-4 md:grid-cols-4">
+        {data.failedAll && (
+          <div role="status" className="mb-3 w-full rounded-xl border border-amber-300/50 bg-amber-300/10 px-4 py-3 text-left text-sm text-amber-100">
+            {t(hasAnyData ? "data.failed" : "data.failedEmpty")}
+          </div>
+        )}
+        {!data.failedAll && failedSources.length > 0 && (
+          <div role="status" className="mb-3 w-full rounded-xl border border-amber-300/50 bg-amber-300/10 px-4 py-3 text-left text-sm text-amber-100">
+            {t("data.partial", { sources: failedSources.join(", ") })}
+          </div>
+        )}
+        {solarDelayed && (
+          <div role="status" className="mb-3 w-full rounded-xl border border-amber-300/50 bg-amber-300/10 px-4 py-3 text-left text-sm text-amber-100">
+            {t("data.solarStale", { count: Math.max(freshness.ages.mag ?? 0, freshness.ages.wind ?? 0) })}
+          </div>
+        )}
+
+        <div className="mb-2 grid w-full grid-cols-1 gap-4 md:grid-cols-4">
           <DataCard
             title={t("BZ (IMF)")}
             value={numberDisplay(data.bz, (value) => value.toFixed(1))}
             unit="nT"
-            color={getColor("bz", data.bz)}
+            color={freshness.magStale ? "#9AA5B1" : getColor("bz", data.bz)}
+            note={freshness.magStale ? `${t("data.stale")} · ${formatAge(freshness.ages.mag, t)}` : null}
           />
           <DataCard
             title={t("Vento Solar")}
             value={numberDisplay(data.wind, (value) => Math.round(value))}
             unit="km/s"
-            color={getColor("wind", data.wind)}
+            color={freshness.windStale ? "#9AA5B1" : getColor("wind", data.wind)}
+            note={freshness.windStale ? `${t("data.stale")} · ${formatAge(freshness.ages.wind, t)}` : null}
           />
           <DataCard
             title={t("Índice Kp")}
             value={numberDisplay(data.kp, (value) => value.toFixed(1))}
             unit=""
-            color={getColor("kp", data.kp)}
+            color={freshness.kpStale ? "#9AA5B1" : getColor("kp", data.kp)}
+            note={freshness.kpStale ? t("data.kpStale") : null}
           />
           <DataCard
             title={t("Índice Bt")}
             value={numberDisplay(data.bt, (value) => value.toFixed(1))}
             unit="nT"
-            color={getColor("bt", data.bt)}
+            color={freshness.magStale ? "#9AA5B1" : getColor("bt", data.bt)}
+            note={freshness.magStale ? `${t("data.stale")} · ${formatAge(freshness.ages.mag, t)}` : null}
           />
         </div>
+        <div className="mb-4 flex w-full flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-slate-300">
+          <span>
+            {data.time
+              ? t("data.satellite", { time: data.time.replace("T", " ").slice(11, 16), age: formatAge(freshness.ages.mag, t) })
+              : ""}
+          </span>
+          {moon && (
+            <span>
+              {t("moon.line", { percent: moon.illumination, state: t(moon.aboveHorizon ? "moon.up" : "moon.down") })}
+              {moon.illumination >= 70 && moon.aboveHorizon ? ` · ${t("moon.bright")}` : ""}
+            </span>
+          )}
+        </div>
 
-        {!isLocalPage && chance === "Alta" && (
+        {!isLocalPage && chance === "high" && (
           <div className="mb-2 flex w-full flex-col items-center rounded-xl bg-auroraPurple/80 p-4 shadow-lg animate-pulse">
             <div className="text-xl font-bold tracking-wider text-white">{t("ALERTA!")}</div>
             <div className="font-medium text-white">
@@ -443,8 +398,10 @@ export default function App() {
 
         {!isLocalPage && <div className="mb-3 flex items-center gap-2 text-lg text-white">
           <span>{t("Atividade auroral regional")}:</span>
-          <span className="text-xl font-semibold">{t(chance)}</span>
+          <span className="text-xl font-semibold">{t(`chance.${chance}`)}</span>
         </div>}
+
+        {!isLocalPage && <AlertSettings alerts={alerts} />}
 
         {!isLocalPage && <HuxtForecast />}
         {location && <>
@@ -466,7 +423,9 @@ export default function App() {
         <WindyCloudMap location={location} isLocalPage={isLocalPage} />
         </>}
         {isLocalPage && <HuxtForecast />}
-        <BzChart data={data.bzHistory} />
+        <Suspense fallback={<div className="mt-4 h-[300px] w-full rounded-2xl bg-[#161f27]" aria-hidden="true" />}>
+          <BzChart data={data.bzHistory} />
+        </Suspense>
         <div className="mt-4 mb-4 flex w-full justify-center">
           <button
             className="rounded-lg border border-white bg-[#183153] px-3 py-1 text-sm text-white transition hover:bg-auroraGreen hover:text-black"
@@ -476,7 +435,7 @@ export default function App() {
           </button>
         </div>
         <div className="mt-2 text-xs text-white">
-          {t("Última atualização")}: {lastUpdate ?? "--"}
+          {t("Última atualização")}: {lastUpdate ? new Date(lastUpdate).toLocaleTimeString() : "--"}
         </div>
         {!isLocalPage && AuroraJournal && (
           <div className="mt-6 w-full">

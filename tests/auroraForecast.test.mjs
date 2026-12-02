@@ -30,7 +30,7 @@ test("the reported faint-horizon case gets an observing hint without a strong ac
     solar: buildSolarAssessment(input),
     ground: { fresh: true, level: "quiet", score: 3 },
     oval,
-  }), "Baixa");
+  }), "low");
 });
 
 test("clouds and daylight limit viewing even with a northern oval signal", () => {
@@ -73,7 +73,7 @@ test("aurora signals retain their direction across cloud forecasts and missing w
   assert.equal(buildObservationAssessment({ ...input, weather: null }, capture).location, "horizon");
   assert.equal(buildObservationAssessment({ ...input, oval: { ...input.oval, northIntensity: 10 } }, capture).location, "horizon");
   assert.equal(buildObservationAssessment({ ...input, oval: { ...input.oval, northIntensity: 0 } }, capture).location, undefined);
-  assert.equal(getAuroraChance({ ground: input.ground, oval: input.oval }), "Moderada");
+  assert.equal(getAuroraChance({ ground: input.ground, oval: input.oval }), "moderate");
 });
 
 test("weak, out-of-range, delayed or missing model data does not produce the horizon hint", () => {
@@ -88,7 +88,7 @@ test("weak, out-of-range, delayed or missing model data does not produce the hor
 test("nearby stronger oval signals can indicate overhead viewing and strong ground activity stays high", () => {
   const observation = buildObservationAssessment({ oval: { ...oval, localIntensity: 40 }, weather }, now);
   assert.equal(observation.location, "overhead");
-  assert.equal(getAuroraChance({ solar: buildSolarAssessment(input), ground: { fresh: true, level: "high" }, oval }), "Alta");
+  assert.equal(getAuroraChance({ solar: buildSolarAssessment(input), ground: { fresh: true, level: "high" }, oval }), "high");
 });
 
 test("NOAA timestamps have the same UTC instant in Stockholm, UTC and Los Angeles", () => {
