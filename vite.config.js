@@ -71,7 +71,9 @@ export default defineConfig({
         name: 'Monitor de Subtempestade de Aurora',
         short_name: 'Aurora Monitor',
         description: 'Dashboard para monitorar subtempestades de aurora ao vivo no Ártico.',
-        start_url: '.',
+        lang: 'pt-BR',
+        start_url: '/',
+        scope: '/',
         display: 'standalone',
         background_color: '#183153',
         theme_color: '#32FF8F',
@@ -92,10 +94,16 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         cleanupOutdatedCaches: true,
-        // Só armazena arquivos estáticos do próprio domínio.
+        // Só o "casco" do app entra no precache. Imagens grandes (favicon,
+        // og-image, logos) ficam de fora para não custar vários MB a cada
+        // visitante; só os ícones do manifesto são mantidos.
         globPatterns: [
-          '**/*.{js,css,html,png,svg,ico,webmanifest}'
+          '**/*.{js,css,html,webmanifest}',
+          'icon-192.png',
+          'icon-512.png'
         ],
+        // As rotas /api/* nunca devem cair no index.html do service worker.
+        navigateFallbackDenylist: [/^\/api\//],
         // Dados da NOAA e do Worker devem sempre vir da rede.
         runtimeCaching: [
           {
