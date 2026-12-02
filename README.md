@@ -24,7 +24,9 @@ Fontes:
 
 ### Dados do NOAA, frescor e falhas
 
-Os dados do NOAA SWPC passam por `/api/noaa?path=...` (arquivo `api/noaa.js`). A rota só aceita uma lista fechada de caminhos, reduz os arquivos grandes (histórico de 6 h do `rtsw`, oval só da Europa e Islândia) e responde com cache no CDN, de modo que todos os visitantes compartilham a mesma consulta. Se ela falhar, o app usa o Cloudflare Worker antigo como reserva (`src/utils/noaaClient.js`).
+**Mapa do oval e vento solar.** O mapa do oval (`OvalMap`) desenha o modelo OVATION do NOAA sobre a costa do mundo, embutida no app (`world-atlas`), sem provedor de mapas e sem pedidos externos; passar o cursor ou tocar mostra o sinal de cada ponto. O painel de vento solar (`SolarWindPanel`) mostra velocidade, densidade, pressão dinâmica e tempo estimado de chegada (1,5 milhão de km ÷ velocidade), além de Bz, By e Bt em 2, 6 ou 24 h (UTC).
+
+Os dados do NOAA SWPC passam por `/api/noaa?path=...` (arquivo `api/noaa.js`). A rota só aceita uma lista fechada de caminhos, reduz os arquivos grandes (histórico de 24 h do `rtsw`, oval só da Europa, Islândia e calota polar) e responde com cache no CDN, de modo que todos os visitantes compartilham a mesma consulta. Se ela falhar, o app usa o Cloudflare Worker antigo como reserva (`src/utils/noaaClient.js`).
 
 - O Kp é consultado a cada 5 minutos; as demais fontes, a cada minuto. Com a aba oculta, nada é consultado; ao voltar, a tela atualiza na hora.
 - Cada leitura mostra a hora do dado (não a hora da consulta). Satélite com mais de 15 min fica cinza com o aviso "atrasado", e o nível de atividade solar não passa de "baixa" até chegarem dados novos. Kp acima de 4 h também é sinalizado.

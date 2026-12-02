@@ -25,19 +25,24 @@ test("a API só aceita caminhos da lista e nunca consulta outro endereço", asyn
   assert.equal(fetched, false);
 });
 
-test("o arquivo rtsw é reduzido a 6 h e aos campos usados, com cache no CDN", async (context) => {
+test("o arquivo rtsw é reduzido a 24 h e aos campos usados, com cache no CDN", async (context) => {
   const recent = new Date(Date.now() - 10 * 60000).toISOString().slice(0, 19);
-  const old = new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 19);
+  const sixHoursAgo = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 19);
+  const old = new Date(Date.now() - 25 * 3600000).toISOString().slice(0, 19);
   context.mock.method(globalThis, "fetch", async () => ({
     ok: true,
     json: async () => [
       { time_tag: old, bz_gsm: -1, bt: 3, extra: "x" },
-      { time_tag: recent, bz_gsm: -5, by_gsm: 2, bt: 6, active: true, source: "DSCOVR", extra: "x" },
+      { time_tag: sixHoursAgo, bx_gsm: 1, bz_gsm: -2, bt: 4 },
+      { time_tag: recent, bx_gsm: 0.5, bz_gsm: -5, by_gsm: 2, bt: 6, active: true, source: "DSCOVR", extra: "x" },
     ],
   }));
   const result = await call("/api/noaa?path=" + encodeURIComponent("/json/rtsw/rtsw_mag_1m.json"));
   assert.equal(result.code, 200);
-  assert.deepEqual(result.body, [{ time_tag: recent, bz_gsm: -5, by_gsm: 2, bt: 6, active: true, source: "DSCOVR" }]);
+  assert.deepEqual(result.body, [
+    { time_tag: sixHoursAgo, bx_gsm: 1, bz_gsm: -2, bt: 4 },
+    { time_tag: recent, bx_gsm: 0.5, bz_gsm: -5, by_gsm: 2, bt: 6, active: true, source: "DSCOVR" },
+  ]);
   assert.match(result.headers["Cache-Control"], /s-maxage=30/);
 });
 
@@ -50,14 +55,22 @@ test("falha do NOAA vira 502 sem cache", async (context) => {
   assert.equal((await call("/api/noaa?path=" + encodeURIComponent("/products/noaa-planetary-k-index.json"))).code, 502);
 });
 
-test("o oval mantém a Europa/Islândia e os metadados, e descarta o resto do globo", () => {
+test("o oval mantém a região coberta e a calota polar, e descarta o resto do globo", () => {
   const payload = {
     "Observation Time": "2026-12-02T12:00:00Z",
     "Forecast Time": "2026-12-02T12:30:00Z",
-    coordinates: [[22.8, 66.3, 20], [338, 64, 4], [200, 66, 50], [22, -40, 9], [100, 60, 7]],
+    coordinates: [
+      [22.8, 66.3, 20], // Europa
+      [338, 64, 4], // Islândia
+      [22, 30, 0], // sul da região coberta, ainda dentro (lat >= 25)
+      [200, 66, 50], // calota polar, outro lado do polo
+      [100, 60, 7], // calota polar
+      [100, 40, 3], // fora da região e abaixo da calota
+      [22, -40, 9], // hemisfério sul
+    ],
   };
   const trimmed = trimOvation(payload);
-  assert.deepEqual(trimmed.coordinates, [[22.8, 66.3, 20], [338, 64, 4]]);
+  assert.deepEqual(trimmed.coordinates, [[22.8, 66.3, 20], [338, 64, 4], [22, 30, 0], [200, 66, 50], [100, 60, 7]]);
   assert.equal(trimmed["Forecast Time"], payload["Forecast Time"]);
   assert.equal(trimOvation(null), null);
 });
