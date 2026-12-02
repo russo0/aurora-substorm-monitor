@@ -1,219 +1,170 @@
-   import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 const WEBCAMS = [
-   {
-  id: "overkalix-allsky",
-  title: "Överkalix, Sweden",
-  country: "Sweden",
-  type: "image", // Auto-refreshing all-sky image
-  url: "https://allsky.ivebeentolapland.space/allsky/images/latest.jpg",
-  refreshInterval: 30000 // 30 seconds
-},
-{
-    id: "overkalix-youtube",
+  {
+    id: "overkalix-allsky",
     title: "Överkalix, Sweden",
     country: "Sweden",
-    type: "youtube",
-    url: "https://www.youtube.com/watch?v=E6U2YtS_dJY",
-    videoId: "E6U2YtS_dJY"
+    type: "image", // Imagem all-sky que se atualiza sozinha
+    url: "https://allsky.ivebeentolapland.space/allsky/images/latest.jpg",
+    refreshInterval: 30000, // 30 segundos
   },
-  {
-    id: "Levi",
-    title: "Levi, Finland",
-    country: "Finland",
-    type: "youtube",
-    url: "https://www.youtube.com/watch?v=rKfecmmzzw0",
-    videoId: "rKfecmmzzw0"
-  },
-  {
-    id: "kilpisjarvi",
-    title: "Kilpisjärvi Finland",
-    country: "Finland",
-    type: "youtube",
-    url: "https://www.youtube.com/watch?v=ccTVAhJU5lg",
-    videoId: "ccTVAhJU5lg"
-  },
-  {
-    id: "rovaniemi",
-    title: "Rovaniemi Finland",
-    country: "Finland",
-    type: "youtube",
-    url: "https://www.youtube.com/watch?v=AvKdtZIb-6c",
-    videoId: "AvKdtZIb-6c"
-  },
-  // Landhotel North (Iceland)
+  { id: "overkalix-youtube", title: "Överkalix, Sweden", country: "Sweden", type: "youtube", videoId: "E6U2YtS_dJY" },
+  { id: "Levi", title: "Levi, Finland", country: "Finland", type: "youtube", videoId: "rKfecmmzzw0" },
+  { id: "kilpisjarvi", title: "Kilpisjärvi Finland", country: "Finland", type: "youtube", videoId: "ccTVAhJU5lg" },
+  { id: "rovaniemi", title: "Rovaniemi Finland", country: "Finland", type: "youtube", videoId: "AvKdtZIb-6c" },
   {
     id: "landhotel-north",
     title: "Landhotel-North Iceland",
     country: "Iceland",
     type: "iframe",
-    url: "https://g0.ipcamlive.com/player/player.php?alias=6565ed34e367a&autoplay=1&mute=1&disablezoombutton=1&disabledownloadbutton=1&disablenavigation=1"
+    url: "https://g0.ipcamlive.com/player/player.php?alias=6565ed34e367a&autoplay=1&mute=1&disablezoombutton=1&disabledownloadbutton=1&disablenavigation=1",
   },
-  // Landhotel East (Iceland)
   {
     id: "landhotel-east",
     title: "Landhotel East-Iceland",
     country: "Iceland",
     type: "iframe",
-    url: "https://g0.ipcamlive.com/player/player.php?alias=6501dd6068492&autoplay=1&mute=1&disablezoombutton=1&disabledownloadbutton=1&disablenavigation=1"
-  }
+    url: "https://g0.ipcamlive.com/player/player.php?alias=6501dd6068492&autoplay=1&mute=1&disablezoombutton=1&disabledownloadbutton=1&disablenavigation=1",
+  },
 ];
 
-function getYoutubeThumb(videoId) {
-  return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+const youtubeWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
+const youtubeThumb = (videoId) => `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+
+function LiveBadge() {
+  const { t } = useTranslation();
+  return (
+    <span className="absolute left-3.5 top-2.5 z-[2] rounded-lg bg-[#FF3232] px-2 py-0.5 text-xs font-bold tracking-wider text-white">
+      {t("webcams.live")}
+    </span>
+  );
 }
+
 function AutoRefreshingImage({ cam }) {
-  const [src, setSrc] = React.useState(cam.url + "?t=" + Date.now());
+  const { t } = useTranslation();
+  const [version, setVersion] = useState(() => Date.now());
+  const [failed, setFailed] = useState(false);
 
-  React.useEffect(() => {
-    if (!cam.refreshInterval) return;
-
+  useEffect(() => {
+    if (!cam.refreshInterval) return undefined;
+    // Não recarrega a imagem com a aba oculta.
     const interval = setInterval(() => {
-      setSrc(cam.url + "?t=" + Date.now());
+      if (!document.hidden) setVersion(Date.now());
     }, cam.refreshInterval);
-
     return () => clearInterval(interval);
-  }, [cam]);
+  }, [cam.refreshInterval]);
 
   return (
-    <div style={{ position: "relative" }}>
-      <img
-        src={src}
-        alt={cam.title}
-        className="w-80 h-44 object-cover rounded-xl"
-        style={{ background: "#000" }}
-      />
-      <span
-        style={{
-          position: "absolute",
-          top: 10,
-          left: 14,
-          background: "#FF3232",
-          color: "#fff",
-          fontSize: 12,
-          fontWeight: "bold",
-          padding: "2px 8px",
-          borderRadius: 8,
-          letterSpacing: 1,
-          zIndex: 2
-        }}
-      >
-        AO VIVO
-      </span>
+    <div className="relative">
+      {failed ? (
+        <div className="flex h-44 w-80 items-center justify-center rounded-xl bg-black px-4 text-center text-sm text-slate-300">
+          {t("webcams.imageError")}
+        </div>
+      ) : (
+        <img
+          src={`${cam.url}?t=${version}`}
+          alt={cam.title}
+          loading="lazy"
+          onLoad={() => setFailed(false)}
+          onError={() => setFailed(true)}
+          className="h-44 w-80 rounded-xl bg-black object-cover"
+        />
+      )}
+      <LiveBadge />
     </div>
   );
 }
 
+function IframeCam({ cam, active, onActivate }) {
+  const { t } = useTranslation();
+  // O player do ipcamlive só carrega depois do clique, como o do YouTube.
+  if (active) {
+    return (
+      <iframe
+        src={cam.url}
+        width="320"
+        height="180"
+        frameBorder="0"
+        allowFullScreen
+        className="rounded-xl bg-[#222]"
+        title={cam.title}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onActivate}
+      className="relative flex h-44 w-80 items-center justify-center rounded-xl bg-[#222] text-white"
+      aria-label={`${t("webcams.load")}: ${cam.title}`}
+    >
+      <span className="rounded-full bg-black/70 p-4">▶️</span>
+      <LiveBadge />
+    </button>
+  );
+}
+
+function YoutubeCam({ cam, active, onActivate }) {
+  const { t } = useTranslation();
+  if (active) {
+    return (
+      <iframe
+        width="320"
+        height="180"
+        src={`https://www.youtube.com/embed/${cam.videoId}?autoplay=1&mute=1`}
+        title={cam.title}
+        frameBorder="0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+        className="rounded-xl"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onActivate}
+      className="relative block rounded-xl"
+      title={t("webcams.play")}
+      aria-label={`${t("webcams.play")}: ${cam.title}`}
+    >
+      <img src={youtubeThumb(cam.videoId)} alt="" loading="lazy" className="h-44 w-80 rounded-xl object-cover" />
+      <span className="absolute left-1/2 top-1/2 z-[2] -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/70 p-4">▶️</span>
+      <LiveBadge />
+    </button>
+  );
+}
+
 export default function WebcamGallery() {
+  const { t } = useTranslation();
   const [activeCam, setActiveCam] = useState(null);
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {WEBCAMS.map(cam => (
-        <div
-          key={cam.id}
-          className="rounded-2xl bg-[#181e28] shadow-md p-4 flex flex-col items-center"
-          style={{ minHeight: 250 }}
-        >
-          <div className="w-full flex justify-center mb-2 relative">
-            {/* YouTube: thumbnail + play on click */}
-            {cam.type === "youtube" && (
-              <>
-                {activeCam === cam.id ? (
-                  <iframe
-                    width="320"
-                    height="180"
-                    src={`https://www.youtube.com/embed/${cam.videoId}?autoplay=1&mute=1`}
-                    title={cam.title}
-                    frameBorder="0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="rounded-xl"
-                  />
-                ) : (
-                  <div
-                    style={{ position: "relative", cursor: "pointer" }}
-                    onClick={() => setActiveCam(cam.id)}
-                    title="Clique para assistir ao vivo"
-                  >
-                    <img
-                      src={getYoutubeThumb(cam.videoId)}
-                      alt={cam.title}
-                      className="w-80 h-44 object-cover rounded-xl"
-                    />
-                    {/* Play icon overlay */}
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: "50%",
-                        left: "50%",
-                        transform: "translate(-50%,-50%)",
-                        background: "rgba(0,0,0,0.7)",
-                        borderRadius: "50%",
-                        padding: 16,
-                        zIndex: 2
-                      }}
-                    >
-                      ▶️
-                    </span>
-                    {/* AO VIVO badge */}
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: 10,
-                        left: 14,
-                        background: "#FF3232",
-                        color: "#fff",
-                        fontSize: 12,
-                        fontWeight: "bold",
-                        padding: "2px 8px",
-                        borderRadius: 8,
-                        letterSpacing: 1,
-                        zIndex: 2
-                      }}
-                    >
-                      AO VIVO
-                    </span>
-                  </div>
-                )}
-              </>
-            )}
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {WEBCAMS.map((cam) => {
+        const openUrl = cam.type === "youtube" ? youtubeWatchUrl(cam.videoId) : cam.url;
+        return (
+          <div key={cam.id} className="flex min-h-[250px] flex-col items-center rounded-2xl bg-[#181e28] p-4 shadow-md">
+            <div className="relative mb-2 flex w-full justify-center">
+              {cam.type === "image" && <AutoRefreshingImage cam={cam} />}
+              {cam.type === "youtube" && (
+                <YoutubeCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
+              )}
+              {cam.type === "iframe" && (
+                <IframeCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
+              )}
+            </div>
 
-            {/* IPCamLive: direct iframe */}
-            {cam.type === "iframe" && (
-              <iframe
-                src={cam.url}
-                width="320"
-                height="180"
-                frameBorder="0"
-                allowFullScreen
-                className="rounded-xl"
-                title={cam.title}
-                style={{ background: "#222" }}
-              />
-            )}
-
-            {/* All-Sky Image: auto-refreshing */}
-            {cam.type === "image" && (
-  <AutoRefreshingImage cam={cam} />
-)}
-
+            <div className="text-center text-lg font-semibold text-white">{cam.title}</div>
+            <div className="mb-1 text-xs text-auroraGreen">{cam.country}</div>
+            <a href={openUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-auroraGreen underline">
+              {t("webcams.open")}
+            </a>
           </div>
-
-          <div className="font-semibold text-lg text-white text-center">{cam.title}</div>
-          <div className="text-auroraGreen text-xs mb-1">{cam.country}</div>
-         <a
-  href={cam.url + "?t=" + Date.now()}
-  target="_blank"
-  rel="noopener noreferrer"
-  className="text-auroraGreen text-sm underline"
->
-  Abrir em nova aba
-</a>
-
-
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

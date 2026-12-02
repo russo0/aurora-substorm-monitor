@@ -3,30 +3,35 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { HUXT_FORECAST_PAGE, HUXT_VIDEO_URL, getHuxtStatus } from './src/utils/huxtStatus.js';
 import magnetometers from './api/magnetometers.js';
+import noaa from './api/noaa.js';
 
-function magnetometerDevelopmentApi() {
+// Serve no `npm run dev` os mesmos handlers estilo Vercel que ficam em api/.
+function developmentApi(name, route, handler) {
   return {
-    name: 'magnetometer-development-api',
+    name,
     configureServer(server) {
-      server.middlewares.use('/api/magnetometers', async (request, response) => {
+      server.middlewares.use(route, async (request, response) => {
         if (request.method !== 'GET') {
           response.writeHead(405, { Allow: 'GET' });
           response.end();
           return;
         }
         const adapter = {
-          setHeader: (name, value) => response.setHeader(name, value),
+          setHeader: (key, value) => response.setHeader(key, value),
           status(code) { response.statusCode = code; return this; },
           json(value) {
             response.setHeader('Content-Type', 'application/json; charset=utf-8');
             response.end(JSON.stringify(value));
           },
         };
-        await magnetometers(request, adapter);
+        await handler(request, adapter);
       });
     },
   };
 }
+
+const magnetometerDevelopmentApi = () => developmentApi('magnetometer-development-api', '/api/magnetometers', magnetometers);
+const noaaDevelopmentApi = () => developmentApi('noaa-development-api', '/api/noaa', noaa);
 
 function huxtStatusDevelopmentApi() {
   return {
@@ -61,10 +66,19 @@ function huxtStatusDevelopmentApi() {
 }
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        // O gráfico (recharts) é pesado e só carrega quando a tela monta.
+        manualChunks: { recharts: ['recharts'] },
+      },
+    },
+  },
   plugins: [
     react(),
     huxtStatusDevelopmentApi(),
     magnetometerDevelopmentApi(),
+    noaaDevelopmentApi(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {

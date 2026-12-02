@@ -22,9 +22,26 @@ Fontes:
 - [Condições de acesso aos dados TGO](https://flux.phys.uit.no/div/DataAccess.html), cujos dados numéricos não foram integrados
 - [Open-Meteo Geocoding / GeoNames](https://open-meteo.com/en/docs/geocoding-api)
 
+### Dados do NOAA, frescor e falhas
+
+Os dados do NOAA SWPC passam por `/api/noaa?path=...` (arquivo `api/noaa.js`). A rota só aceita uma lista fechada de caminhos, reduz os arquivos grandes (histórico de 6 h do `rtsw`, oval só da Europa e Islândia) e responde com cache no CDN, de modo que todos os visitantes compartilham a mesma consulta. Se ela falhar, o app usa o Cloudflare Worker antigo como reserva (`src/utils/noaaClient.js`).
+
+- O Kp é consultado a cada 5 minutos; as demais fontes, a cada minuto. Com a aba oculta, nada é consultado; ao voltar, a tela atualiza na hora.
+- Cada leitura mostra a hora do dado (não a hora da consulta). Satélite com mais de 15 min fica cinza com o aviso "atrasado", e o nível de atividade solar não passa de "baixa" até chegarem dados novos. Kp acima de 4 h também é sinalizado.
+- Se uma fonte falhar, a última leitura conhecida continua na tela, com um aviso. O vento solar usa `rtsw_wind_1m.json` como reserva quando o resumo falha ou está velho.
+- `getAuroraChance` devolve `high`, `moderate` ou `low`; a tradução acontece na interface (`chance.*` em `src/extraTranslations.js`).
+
+### Avisos de atividade
+
+Na página principal, **Avisar quando a atividade subir** liga notificações do navegador (e, opcionalmente, um som) quando a atividade sobe até o nível escolhido, com espera de 30 minutos entre avisos. A preferência fica só neste navegador. Os avisos funcionam enquanto a página está aberta; avisar com o app fechado exigiria push de servidor, que não está incluído.
+
+### Segurança
+
+`vercel.json` define `nosniff`, `Referrer-Policy` e `Permissions-Policy`, e uma `Content-Security-Policy-Report-Only`. Depois de abrir o site publicado e confirmar que o console do navegador não mostra violações, troque o nome do cabeçalho para `Content-Security-Policy` para que ela passe a bloquear. Se adicionar uma câmera, mapa ou API de outro domínio, inclua o domínio na política.
+
 ### Verificação e publicação
 
-`npm test` verifica separação regional, direções do oval, luz solar, horários e rejeição de dados magnéticos atrasados. `npm run build` gera o site de produção. `npm run dev` também serve as APIs de magnetômetros e HUXt para a prévia local. As duas rotas `/local` e `/local/` têm encaminhamento explícito em `vercel.json`.
+`npm test` verifica separação regional, direções do oval, luz solar, horários, rejeição de dados magnéticos atrasados, frescor dos dados solares, a API do NOAA e as regras de aviso. `npm run build` gera o site de produção. `npm run dev` também serve as APIs de magnetômetros, NOAA e HUXt para a prévia local. As duas rotas `/local` e `/local/` têm encaminhamento explícito em `vercel.json`.
 
 Nenhuma credencial ou nova assinatura é necessária para esta alteração. As consultas meteorológicas continuam usando o provedor já existente. A disponibilidade e os termos dos provedores continuam se aplicando.
 
