@@ -1,4 +1,4 @@
-// Textos novos (dados, avisos, câmeras, Lua, gráfico). Ficam num arquivo próprio
+// Textos novos (dados, avisos, câmeras, Lua, vento solar, mapa). Ficam num arquivo próprio
 // e são mesclados em i18n.js junto com localTranslations.js.
 export default {
   pt: {
@@ -19,7 +19,30 @@ export default {
       stale: "atrasado",
     },
     solarStale: "Dados solares atrasados: {{count}} min",
-    chart: { title: "Bz (últimas 6 h, UTC)", axisLabel: "Bz (nT)" },
+    solarWind: {
+      title: "Vento solar (satélite L1)",
+      subtitle: "Medições em tempo real do NOAA, feitas por um satélite a cerca de 1,5 milhão de km da Terra, na direção do Sol. Horários em UTC.",
+      travel: "Chegada à Terra",
+      travelNote: "Estimativa: o vento medido agora leva cerca desse tempo para chegar.",
+      parameter: "Grandeza",
+      period: "Período",
+      hours: "{{count}} h",
+      metric: { bz: "Bz", by: "By", bt: "Bt", speed: "Velocidade", density: "Densidade", pressure: "Pressão" },
+      empty: "Sem dados desta grandeza no momento.",
+      axisNote: "Eixo em {{unit}}.",
+      bzNote: "Bz negativo (para o sul) favorece a aurora.",
+    },
+    ovalMap: {
+      title: "Mapa do oval auroral",
+      subtitle: "Onde a aurora tende a estar agora, segundo o modelo OVATION do NOAA.",
+      forecastFor: "Previsão para {{time}}",
+      loading: "Carregando o mapa do oval...",
+      unavailable: "Não foi possível carregar o oval do NOAA agora.",
+      aria: "Mapa do oval auroral com {{name}} marcado. Sinal do oval sobre o local: {{value}} de 100.",
+      hover: "{{place}} · sinal {{value}}/100",
+      hint: "Passe o cursor ou toque no mapa para ver o sinal de cada ponto.",
+      note: "O OVATION é uma previsão de curto prazo do NOAA, não uma medição, e a escala de 0 a 100 não é a chance de ver aurora no local. Nuvens, luz do dia e luar também contam.",
+    },
     moon: {
       line: "Lua {{percent}}% iluminada · {{state}}",
       up: "acima do horizonte",
@@ -65,7 +88,30 @@ export default {
       stale: "delayed",
     },
     solarStale: "Solar data delayed: {{count}} min",
-    chart: { title: "Bz (last 6 h, UTC)", axisLabel: "Bz (nT)" },
+    solarWind: {
+      title: "Solar wind (L1 satellite)",
+      subtitle: "Real-time NOAA measurements from a satellite about 1.5 million km from Earth, towards the Sun. Times are UTC.",
+      travel: "Arrival at Earth",
+      travelNote: "Estimate: wind measured now takes about this long to arrive.",
+      parameter: "Parameter",
+      period: "Period",
+      hours: "{{count}} h",
+      metric: { bz: "Bz", by: "By", bt: "Bt", speed: "Speed", density: "Density", pressure: "Pressure" },
+      empty: "No data for this parameter right now.",
+      axisNote: "Axis in {{unit}}.",
+      bzNote: "Negative Bz (southward) favours aurora.",
+    },
+    ovalMap: {
+      title: "Aurora oval map",
+      subtitle: "Where aurora is likely to be right now, according to NOAA's OVATION model.",
+      forecastFor: "Forecast for {{time}}",
+      loading: "Loading the oval map...",
+      unavailable: "The NOAA oval could not be loaded right now.",
+      aria: "Aurora oval map with {{name}} marked. Oval signal over the location: {{value}} out of 100.",
+      hover: "{{place}} · signal {{value}}/100",
+      hint: "Move the cursor or tap the map to see the signal at each point.",
+      note: "OVATION is a short-term NOAA forecast, not a measurement, and the 0–100 scale is not the chance of seeing aurora at your location. Clouds, daylight and moonlight also matter.",
+    },
     moon: {
       line: "Moon {{percent}}% lit · {{state}}",
       up: "above the horizon",

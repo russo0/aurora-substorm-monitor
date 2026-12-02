@@ -7,19 +7,23 @@ import { parseNoaaTimestamp } from "../src/utils/noaaTime.js";
 // - Reduz o tamanho dos arquivos grandes (rtsw 1 dia, oval) antes de enviar.
 
 const UPSTREAM = "https://services.swpc.noaa.gov";
-const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+// O painel de vento solar mostra até 24 h; o resto do arquivo não é enviado.
+const HISTORY_MS = 24 * 60 * 60 * 1000;
 
 function trimRtsw(fields) {
   return (payload, now) => {
     if (!Array.isArray(payload)) return payload;
     return payload
-      .filter((record) => parseNoaaTimestamp(record?.time_tag) >= now - SIX_HOURS_MS)
+      .filter((record) => parseNoaaTimestamp(record?.time_tag) >= now - HISTORY_MS)
       .map((record) => Object.fromEntries(fields.filter((field) => field in record).map((field) => [field, record[field]])));
   };
 }
 
-// O oval do OVATION traz ~65 mil pontos do globo. O app só cobre a Europa e a
-// Islândia (lat 34–84, lon -32–45); coordenadas usam longitude 0–360.
+// O oval do OVATION traz ~65 mil pontos do globo (longitude 0–360). Ficam:
+// - a região coberta pelo app (Europa e Islândia, lat >= 25, lon -40–60), que
+//   alimenta o cálculo do sinal local, inclusive os pontos com intensidade 0;
+// - a calota polar (lat >= 55) em todas as longitudes, para o mapa do oval
+//   não ficar com buraco do outro lado do polo.
 export function trimOvation(payload) {
   if (!Array.isArray(payload?.coordinates)) return payload;
   return {
@@ -27,7 +31,8 @@ export function trimOvation(payload) {
     coordinates: payload.coordinates.filter((point) => {
       const longitude = point?.[0];
       const latitude = point?.[1];
-      return latitude >= 25 && (longitude >= 320 || longitude <= 60);
+      if (!(latitude >= 25)) return false;
+      return latitude >= 55 || longitude >= 320 || longitude <= 60;
     }),
   };
 }
@@ -36,7 +41,7 @@ export const NOAA_PATHS = Object.freeze({
   "/products/noaa-planetary-k-index.json": { ttl: 300 },
   "/products/summary/solar-wind-speed.json": { ttl: 30 },
   "/products/summary/solar-wind-mag-field.json": { ttl: 30 },
-  "/json/rtsw/rtsw_mag_1m.json": { ttl: 30, trim: trimRtsw(["time_tag", "bz_gsm", "by_gsm", "bt", "active", "source"]) },
+  "/json/rtsw/rtsw_mag_1m.json": { ttl: 30, trim: trimRtsw(["time_tag", "bx_gsm", "bz_gsm", "by_gsm", "bt", "active", "source"]) },
   "/json/rtsw/rtsw_wind_1m.json": { ttl: 30, trim: trimRtsw(["time_tag", "proton_speed", "proton_density", "active", "source"]) },
   "/json/ovation_aurora_latest.json": { ttl: 120, trim: trimOvation },
 });

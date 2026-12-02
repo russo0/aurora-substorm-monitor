@@ -15,7 +15,6 @@ import { fetchNoaaJson, settle } from "./utils/noaaClient";
 import {
   EMPTY_SNAPSHOT,
   buildSolarSnapshot,
-  needsWindFallback,
   solarFreshness,
 } from "./utils/solarData";
 import {
@@ -36,8 +35,10 @@ const LOCAL_REFRESH_MS = 5 * 60 * 1000;
 // O Kp planetário só muda de 3 em 3 horas: consultar a cada 5 min basta.
 const KP_REFRESH_MS = 5 * 60 * 1000;
 
-// O gráfico (recharts) é pesado: sai do pacote principal e carrega à parte.
-const BzChart = lazy(() => import("./components/BzChart"));
+// O gráfico (recharts) e o mapa (d3-geo + contornos dos países) são pesados:
+// saem do pacote principal e carregam à parte.
+const SolarWindPanel = lazy(() => import("./components/SolarWindPanel"));
+const OvalMap = lazy(() => import("./components/OvalMap"));
 
 // The observation journal is intentionally local only. Vite replaces
 // import.meta.env.DEV at build time, so the public production site never
@@ -168,22 +169,18 @@ export default function App() {
     const now = Date.now();
     const kpDue = now - kpFetchedAtRef.current >= KP_REFRESH_MS;
 
-    const [kp, wind, mag, history] = await Promise.all([
+    // O arquivo rtsw_wind_1m traz velocidade e densidade (gráfico do painel) e
+    // também serve de reserva quando o resumo de vento falha ou está velho.
+    const [kp, wind, windSeries, mag, history] = await Promise.all([
       kpDue ? settle(fetchNoaaJson("/products/noaa-planetary-k-index.json")) : null,
       settle(fetchNoaaJson("/products/summary/solar-wind-speed.json")),
+      settle(fetchNoaaJson("/json/rtsw/rtsw_wind_1m.json")),
       settle(fetchNoaaJson("/products/summary/solar-wind-mag-field.json")),
       settle(fetchNoaaJson("/json/rtsw/rtsw_mag_1m.json")),
     ]);
     if (kp?.status === "fulfilled") kpFetchedAtRef.current = now;
 
-    const results = { kp, wind, mag, history };
-    let snapshot = buildSolarSnapshot(results, dataRef.current, now);
-    // O resumo de vento falhou ou está velho: tenta o arquivo de 1 minuto.
-    if (needsWindFallback(snapshot, now)) {
-      const windFallback = await settle(fetchNoaaJson("/json/rtsw/rtsw_wind_1m.json"));
-      snapshot = buildSolarSnapshot({ ...results, windFallback }, dataRef.current, now);
-    }
-
+    const snapshot = buildSolarSnapshot({ kp, wind, windSeries, mag, history }, dataRef.current, now);
     dataRef.current = snapshot;
     setData(snapshot);
     setLastUpdate(Date.now());
@@ -420,11 +417,20 @@ export default function App() {
           updatedAt={localForecast.updatedAt}
         />
 
+        <Suspense fallback={<div className="mt-5 h-[420px] w-full rounded-2xl bg-[#101d27]/90" aria-hidden="true" />}>
+          <OvalMap
+            key={`${location.latitude},${location.longitude}`}
+            location={location}
+            oval={localForecast.oval}
+            loading={localForecast.loading}
+          />
+        </Suspense>
+
         <WindyCloudMap location={location} isLocalPage={isLocalPage} />
         </>}
         {isLocalPage && <HuxtForecast />}
-        <Suspense fallback={<div className="mt-4 h-[300px] w-full rounded-2xl bg-[#161f27]" aria-hidden="true" />}>
-          <BzChart data={data.bzHistory} />
+        <Suspense fallback={<div className="mt-4 h-[420px] w-full rounded-2xl bg-[#161f27]" aria-hidden="true" />}>
+          <SolarWindPanel data={data} freshness={freshness} />
         </Suspense>
         <div className="mt-4 mb-4 flex w-full justify-center">
           <button

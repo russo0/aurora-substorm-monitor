@@ -1,7 +1,7 @@
 import SunCalc from "suncalc";
 import { parseNoaaTimestamp } from "./noaaTime.js";
 import { OVERKALIX } from "./locations.js";
-import { distanceKm } from "./geo.js";
+import { distanceKm, normalizeLongitude } from "./geo.js";
 import { SOLAR_STALE_MINUTES, ageMinutes } from "./solarData.js";
 
 export { OVERKALIX };
@@ -355,6 +355,10 @@ export function buildOvationAssessment(payload, location = OVERKALIX, allDirecti
     allDirections,
     observationTime: payload["Observation Time"] ?? null,
     forecastTime: payload["Forecast Time"] ?? null,
+    // Para o mapa: [longitude -180–180, latitude, intensidade], só com sinal.
+    mapPoints: points
+      .filter((point) => point.intensity >= 1)
+      .map((point) => [normalizeLongitude(point.longitude), point.latitude, Math.round(point.intensity)]),
   };
 }
 
