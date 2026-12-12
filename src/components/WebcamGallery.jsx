@@ -11,8 +11,8 @@ const WEBCAMS = [
     refreshInterval: 30000, // 30 segundos
   },
   // Transmissão do canal: o link /live sempre aponta para a transmissão atual, mesmo que o YouTube
-  // troque o ID do vídeo depois de uma queda. Para o player embutido, preencha channelId (UC...).
-  { id: "overkalix-youtube", title: "Överkalix, Sweden", country: "Sweden", type: "youtube-live", handle: "ivebeentolapland", channelId: "" },
+  // troque o ID do vídeo depois de uma queda. O channelId (UC...) nunca muda e alimenta o player embutido.
+  { id: "overkalix-youtube", title: "Överkalix, Sweden", country: "Sweden", type: "youtube-live", handle: "ivebeentolapland", channelId: "UCeKYE9I5zaMd4hmpoDLv47Q" },
   { id: "Levi", title: "Levi, Finland", country: "Finland", type: "youtube", videoId: "rKfecmmzzw0" },
   { id: "kilpisjarvi", title: "Kilpisjärvi Finland", country: "Finland", type: "youtube", videoId: "ccTVAhJU5lg" },
   { id: "rovaniemi", title: "Rovaniemi Finland", country: "Finland", type: "youtube", videoId: "AvKdtZIb-6c" },
@@ -34,7 +34,7 @@ const WEBCAMS = [
 
 const youtubeWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
 const youtubeLiveUrl = (handle) => `https://www.youtube.com/@${handle}/live`;
-const youtubeLiveEmbed = (channelId) => `https://www.youtube.com/embed/live_stream?channel=${channelId}&autoplay=1&mute=1`;
+const youtubeLiveEmbed = (channelId, autoplay) => `https://www.youtube.com/embed/live_stream?channel=${channelId}${autoplay ? "&autoplay=1&mute=1" : ""}`;
 const youtubeThumb = (videoId) => `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
 
 function LiveBadge() {
@@ -141,38 +141,36 @@ function YoutubeCam({ cam, active, onActivate }) {
   );
 }
 
-// Sem ID de vídeo não há miniatura: o cartão abre o player (se houver channelId) ou o link /live.
-function YoutubeLiveCam({ cam, active, onActivate }) {
+// Sem ID de vídeo não há miniatura própria. Com channelId, o player do YouTube já fica na página
+// (carregado só quando chega perto da tela, sem tocar sozinho) e mostra a transmissão atual do canal.
+// Sem channelId, o cartão abre o link /live em outra aba.
+function YoutubeLiveCam({ cam }) {
   const { t } = useTranslation();
-  if (active && cam.channelId) {
+  if (cam.channelId) {
     return (
       <iframe
         width="320"
         height="180"
-        src={youtubeLiveEmbed(cam.channelId)}
+        src={youtubeLiveEmbed(cam.channelId, false)}
         title={cam.title}
+        loading="lazy"
         frameBorder="0"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
         allowFullScreen
-        className="rounded-xl"
+        className="rounded-xl bg-[#222]"
       />
     );
   }
-  const label = `${t("webcams.play")}: ${cam.title}`;
-  const content = (
-    <>
+  return (
+    <a
+      href={youtubeLiveUrl(cam.handle)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="relative flex h-44 w-80 items-center justify-center rounded-xl bg-[#222] text-white"
+      aria-label={`${t("webcams.play")}: ${cam.title}`}
+    >
       <span className="rounded-full bg-black/70 p-4">▶️</span>
       <LiveBadge />
-    </>
-  );
-  const className = "relative flex h-44 w-80 items-center justify-center rounded-xl bg-[#222] text-white";
-  return cam.channelId ? (
-    <button type="button" onClick={onActivate} className={className} title={t("webcams.play")} aria-label={label}>
-      {content}
-    </button>
-  ) : (
-    <a href={youtubeLiveUrl(cam.handle)} target="_blank" rel="noopener noreferrer" className={className} aria-label={label}>
-      {content}
     </a>
   );
 }
@@ -196,7 +194,7 @@ export default function WebcamGallery() {
                 <YoutubeCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
               )}
               {cam.type === "youtube-live" && (
-                <YoutubeLiveCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
+                <YoutubeLiveCam cam={cam} />
               )}
               {cam.type === "iframe" && (
                 <IframeCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
