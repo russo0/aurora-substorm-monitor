@@ -10,7 +10,9 @@ const WEBCAMS = [
     url: "https://allsky.ivebeentolapland.space/allsky/images/latest.jpg",
     refreshInterval: 30000, // 30 segundos
   },
-  { id: "overkalix-youtube", title: "Överkalix, Sweden", country: "Sweden", type: "youtube", videoId: "E6U2YtS_dJY" },
+  // Transmissão do canal: o link /live sempre aponta para a transmissão atual, mesmo que o YouTube
+  // troque o ID do vídeo depois de uma queda. Para o player embutido, preencha channelId (UC...).
+  { id: "overkalix-youtube", title: "Överkalix, Sweden", country: "Sweden", type: "youtube-live", handle: "ivebeentolapland", channelId: "" },
   { id: "Levi", title: "Levi, Finland", country: "Finland", type: "youtube", videoId: "rKfecmmzzw0" },
   { id: "kilpisjarvi", title: "Kilpisjärvi Finland", country: "Finland", type: "youtube", videoId: "ccTVAhJU5lg" },
   { id: "rovaniemi", title: "Rovaniemi Finland", country: "Finland", type: "youtube", videoId: "AvKdtZIb-6c" },
@@ -31,6 +33,8 @@ const WEBCAMS = [
 ];
 
 const youtubeWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
+const youtubeLiveUrl = (handle) => `https://www.youtube.com/@${handle}/live`;
+const youtubeLiveEmbed = (channelId) => `https://www.youtube.com/embed/live_stream?channel=${channelId}&autoplay=1&mute=1`;
 const youtubeThumb = (videoId) => `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
 
 function LiveBadge() {
@@ -137,6 +141,42 @@ function YoutubeCam({ cam, active, onActivate }) {
   );
 }
 
+// Sem ID de vídeo não há miniatura: o cartão abre o player (se houver channelId) ou o link /live.
+function YoutubeLiveCam({ cam, active, onActivate }) {
+  const { t } = useTranslation();
+  if (active && cam.channelId) {
+    return (
+      <iframe
+        width="320"
+        height="180"
+        src={youtubeLiveEmbed(cam.channelId)}
+        title={cam.title}
+        frameBorder="0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+        className="rounded-xl"
+      />
+    );
+  }
+  const label = `${t("webcams.play")}: ${cam.title}`;
+  const content = (
+    <>
+      <span className="rounded-full bg-black/70 p-4">▶️</span>
+      <LiveBadge />
+    </>
+  );
+  const className = "relative flex h-44 w-80 items-center justify-center rounded-xl bg-[#222] text-white";
+  return cam.channelId ? (
+    <button type="button" onClick={onActivate} className={className} title={t("webcams.play")} aria-label={label}>
+      {content}
+    </button>
+  ) : (
+    <a href={youtubeLiveUrl(cam.handle)} target="_blank" rel="noopener noreferrer" className={className} aria-label={label}>
+      {content}
+    </a>
+  );
+}
+
 export default function WebcamGallery() {
   const { t } = useTranslation();
   const [activeCam, setActiveCam] = useState(null);
@@ -144,13 +184,19 @@ export default function WebcamGallery() {
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {WEBCAMS.map((cam) => {
-        const openUrl = cam.type === "youtube" ? youtubeWatchUrl(cam.videoId) : cam.url;
+        const openUrl =
+          cam.type === "youtube" ? youtubeWatchUrl(cam.videoId)
+            : cam.type === "youtube-live" ? youtubeLiveUrl(cam.handle)
+              : cam.url;
         return (
           <div key={cam.id} className="flex min-h-[250px] flex-col items-center rounded-2xl bg-[#181e28] p-4 shadow-md">
             <div className="relative mb-2 flex w-full justify-center">
               {cam.type === "image" && <AutoRefreshingImage cam={cam} />}
               {cam.type === "youtube" && (
                 <YoutubeCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
+              )}
+              {cam.type === "youtube-live" && (
+                <YoutubeLiveCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
               )}
               {cam.type === "iframe" && (
                 <IframeCam cam={cam} active={activeCam === cam.id} onActivate={() => setActiveCam(cam.id)} />
